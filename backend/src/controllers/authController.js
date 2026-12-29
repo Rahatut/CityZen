@@ -32,17 +32,20 @@ const nodemailer = require('nodemailer'); // New: Import nodemailer
 const crypto = require('crypto'); // New: Import crypto
 
 // Read the secret key from the backend/.env file
-const ADMIN_CODE_SECRET = process.env.ADMIN_CODE_SECRET;
+const SIGNUP_CODES = {
+  admin: process.env.ADMIN_CODE_SECRET,
+  authority: process.env.AUTHORITY_CODE_SECRET,
+};
 
 function normalizeRole(role = '') {
   return String(role).trim().toLowerCase();
 }
 
-function assertAdminCodeIfNeeded(role, adminCode) {
-  if (role !== 'admin') return;
-  // With no secret configured, admin signup stays closed.
-  if (!ADMIN_CODE_SECRET || !adminCode || adminCode !== ADMIN_CODE_SECRET) {
-    throw new Error('Invalid admin code.');
+// Admin and authority signup need an invite code. With none configured, they stay closed.
+function assertInviteCode(role, inviteCode) {
+  if (role === 'citizen') return;
+  if (!SIGNUP_CODES[role] || inviteCode !== SIGNUP_CODES[role]) {
+    throw new Error('Invalid invite code.');
   }
 }
 
@@ -54,7 +57,6 @@ async function createRoleProfile(data, transaction) {
     role,
     department,
     authorityCompanyId,
-    adminCode,
   } = data;
 
   const normalizedRole = normalizeRole(role);
@@ -66,8 +68,6 @@ async function createRoleProfile(data, transaction) {
   if (!['citizen', 'authority', 'admin'].includes(normalizedRole)) {
     throw new Error('Invalid role selected.');
   }
-
-  assertAdminCodeIfNeeded(normalizedRole, adminCode);
 
   const [user, created] = await User.findOrCreate({
     where: { firebaseUid },
@@ -199,7 +199,7 @@ exports.getProfileByUid = async (req, res) => {
 };
 
 exports.requestSignupOtp = async (req, res) => {
-  const { firebaseUid, email, fullName, role, department, authorityCompanyId, adminCode } = req.body;
+  const { firebaseUid, email, fullName, role, department, authorityCompanyId, inviteCode } = req.body;
 
   if (!firebaseUid || !email || !fullName || !role) {
     return res.status(400).json({ message: 'firebaseUid, email, fullName and role are required.' });
@@ -221,7 +221,7 @@ exports.requestSignupOtp = async (req, res) => {
   }
 
   try {
-    assertAdminCodeIfNeeded(normalizedRole, adminCode);
+    assertInviteCode(normalizedRole, inviteCode);
 
     const challenge = await issueOtpChallenge({
       email,
@@ -234,7 +234,6 @@ exports.requestSignupOtp = async (req, res) => {
         role: normalizedRole,
         department,
         authorityCompanyId,
-        adminCode,
       }
     });
 

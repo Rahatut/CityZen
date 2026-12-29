@@ -101,6 +101,8 @@ Create or update these files before starting the project:
 - Firebase admin credentials
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_KEY`
+- `FIREBASE_PROJECT_ID` (same as the frontend's Firebase project ID)
+- `ADMIN_CODE_SECRET` and `AUTHORITY_CODE_SECRET` (invite codes; signup for that role is closed without one)
 - Optional for email OTP: `EMAIL_USER`, `EMAIL_PASS`
 
 `openrouter-service/.env`

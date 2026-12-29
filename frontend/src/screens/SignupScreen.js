@@ -33,7 +33,7 @@ export default function SignupScreen({ navigation }) {
 
     department: '',
     authorityCompanyId: '',
-    adminCode: '',
+    inviteCode: '',
   });
 
   useEffect(() => {
@@ -150,7 +150,7 @@ export default function SignupScreen({ navigation }) {
 
         department: formData.department,
         authorityCompanyId: role === 'authority' ? formData.authorityCompanyId : undefined,
-        adminCode: formData.adminCode,
+        inviteCode: formData.inviteCode,
       };
       const response = await axios.post(`${API_URL}/api/auth/signup/request-otp`, profileData, {
         headers: { 'Content-Type': 'application/json', 'bypass-tunnel-reminder': 'true' }
@@ -222,10 +222,10 @@ export default function SignupScreen({ navigation }) {
         <TextInput style={styles.input} placeholder="Full Name" onChangeText={t => setFormData({ ...formData, fullName: t })} />
       </View>
 
-      {role === 'admin' && (
+      {role !== 'citizen' && (
         <View style={styles.inputWrapper}>
           <Key size={20} color="#9CA3AF" />
-          <TextInput style={styles.input} placeholder="Admin Code (Secure)" secureTextEntry onChangeText={t => setFormData({ ...formData, adminCode: t })} />
+          <TextInput style={styles.input} placeholder="Invite Code" secureTextEntry onChangeText={t => setFormData({ ...formData, inviteCode: t })} />
         </View>
       )}
 
