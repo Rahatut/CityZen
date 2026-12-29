@@ -6,6 +6,7 @@ const categoryController = require('../controllers/categoryController');
 const departmentController = require('../controllers/departmentController');
 const requireRole = require('../middleware/requireRole');
 const adminOnly = requireRole('admin');
+const requireAssignment = require('../middleware/requireAssignment');
 const multer = require('multer'); // Import multer
 const upload = multer({ storage: multer.memoryStorage() }); // Configure multer for memory storage
 
@@ -68,7 +69,7 @@ router.get('/complaints/:id/misconduct-report/download', complaintController.dow
 router.get('/complaints/:id', complaintController.getComplaintById);
 
 // Update complaint status (with optional proof images)
-router.patch('/complaints/:id/status', upload.array('images'), complaintController.updateComplaintStatus);
+router.patch('/complaints/:id/status', requireRole('authority'), requireAssignment, upload.array('images'), complaintController.updateComplaintStatus);
 
 // Rate complaint
 router.post('/complaints/:id/rate', complaintController.rateComplaint);

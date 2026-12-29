@@ -76,9 +76,11 @@ async function createRoleProfile(data, transaction) {
   });
 
   if (!created) {
+    if (user.role !== normalizedRole) {
+      throw new Error('This account already has a different role.');
+    }
     user.email = email;
     user.fullName = fullName;
-    user.role = normalizedRole;
     await user.save({ transaction });
   }
 
@@ -201,6 +203,11 @@ exports.requestSignupOtp = async (req, res) => {
 
   if (!firebaseUid || !email || !fullName || !role) {
     return res.status(400).json({ message: 'firebaseUid, email, fullName and role are required.' });
+  }
+
+  // People can only create a profile for the account they are signed in to.
+  if (firebaseUid !== req.user.uid || String(email).toLowerCase() !== String(req.user.email).toLowerCase()) {
+    return res.status(403).json({ message: 'Signup details do not match the signed-in account.' });
   }
 
   const normalizedRole = normalizeRole(role);
