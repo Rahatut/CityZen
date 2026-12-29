@@ -2,30 +2,32 @@
 const express = require('express');
 const router = express.Router();
 const complaintController = require('../controllers/complaintController');
+const categoryController = require('../controllers/categoryController');
+const departmentController = require('../controllers/departmentController');
 const multer = require('multer'); // Import multer
 const upload = multer({ storage: multer.memoryStorage() }); // Configure multer for memory storage
 
 // Admin analytics: department and category stats
-router.get('/departments/performance', complaintController.getDepartmentPerformanceStats);
-router.get('/categories/stats', complaintController.getCategoryStats);
+router.get('/departments/performance', departmentController.getDepartmentPerformanceStats);
+router.get('/categories/stats', categoryController.getCategoryStats);
 
 // Create complaint with images
 router.post('/complaints', upload.array('images'), complaintController.createComplaint);
 router.post('/complaints/check-duplicate', complaintController.checkDuplicateComplaints);
 
 // Get all categories
-router.get('/complaints/categories', complaintController.getCategories);
-router.post('/complaints/categories', complaintController.createCategory);
+router.get('/complaints/categories', categoryController.getCategories);
+router.post('/complaints/categories', categoryController.createCategory);
 // Update departments for a category
-router.put('/complaints/categories/:id/departments', complaintController.updateCategoryDepartments);
-router.delete('/complaints/categories/:id', complaintController.deleteCategory);
+router.put('/complaints/categories/:id/departments', categoryController.updateCategoryDepartments);
+router.delete('/complaints/categories/:id', categoryController.deleteCategory);
 router.get('/complaints/recommend-authorities', complaintController.getRecommendedAuthorities);
 
 // Departments (Authority companies)
-router.get('/departments', complaintController.getDepartments);
-router.post('/departments', complaintController.createDepartment);
-router.put('/departments/:id', complaintController.updateDepartment);
-router.delete('/departments/:id', complaintController.deleteDepartment);
+router.get('/departments', departmentController.getDepartments);
+router.post('/departments', departmentController.createDepartment);
+router.put('/departments/:id', departmentController.updateDepartment);
+router.delete('/departments/:id', departmentController.deleteDepartment);
 
 // Admin KPIs
 router.get('/admin/kpis', complaintController.getAdminKpis);
@@ -33,7 +35,7 @@ router.get('/admin/kpis/details', complaintController.getAdminKpiDetails);
 router.get('/admin/moderation', complaintController.getModerationOverview);
 
 // Department performance stats (Admin)
-router.get('/admin/departments/stats', complaintController.getDepartmentPerformanceStats);
+router.get('/admin/departments/stats', departmentController.getDepartmentPerformanceStats);
 router.get('/admin/analytics', complaintController.getAdminAnalytics);
 
 // Get all complaints (with filtering and pagination)
