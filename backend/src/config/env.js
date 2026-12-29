@@ -16,8 +16,6 @@ for (const envPath of envPaths) {
 module.exports = {
   port: process.env.PORT || 3000,
   nodeEnv: process.env.NODE_ENV || 'development',
-  jwtSecret: process.env.JWT_SECRET || 'change_this_jwt_secret',
-  jwtExpire: process.env.JWT_EXPIRE || '7d',
   db: {
     host: process.env.DB_HOST,
     port: process.env.DB_PORT || 5432,

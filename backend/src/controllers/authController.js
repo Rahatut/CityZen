@@ -40,8 +40,8 @@ function normalizeRole(role = '') {
 
 function assertAdminCodeIfNeeded(role, adminCode) {
   if (role !== 'admin') return;
-  if (!ADMIN_CODE_SECRET) return;
-  if (!adminCode || adminCode !== ADMIN_CODE_SECRET) {
+  // With no secret configured, admin signup stays closed.
+  if (!ADMIN_CODE_SECRET || !adminCode || adminCode !== ADMIN_CODE_SECRET) {
     throw new Error('Invalid admin code.');
   }
 }
@@ -183,31 +183,6 @@ async function issueOtpChallenge({ email, firebaseUid, purpose, payload }) {
 }
 
 // 1. SIGNUP Logic (Existing)
-exports.registerProfile = async (req, res) => {
-  // Use a transaction to prevent partial data creation
-  const t = await sequelize.transaction();
-  try {
-    const user = await createRoleProfile(req.body, t);
-
-    // Commit the transaction
-    await t.commit();
-    res.status(201).json({
-      message: 'Profile created successfully',
-      firebaseUid: user.firebaseUid,
-      email: user.email,
-      role: user.role,
-    });
-  } catch (error) {
-    // Rollback if any step failed (e.g., missing data, invalid Admin code, DB error)
-    await t.rollback();
-
-    console.error('Registration Error:', error.message);
-
-    // Send a 400 status with a specific error message back to the frontend
-    res.status(400).json({ message: `Profile creation failed: ${error.message}` });
-  }
-};
-
 // 2. LOGIN Logic (NEW)
 exports.getProfileByUid = async (req, res) => {
   try {

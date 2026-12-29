@@ -1566,7 +1566,7 @@ exports.deleteComplaint = async (req, res) => {
   const t = await sequelize.transaction();
   try {
     const { id } = req.params;
-    const requesterUid = req.body?.citizenUid;
+    const requesterUid = req.user.uid;
 
     const complaint = await Complaint.findByPk(id, { transaction: t });
     if (!complaint) {
@@ -1574,15 +1574,11 @@ exports.deleteComplaint = async (req, res) => {
       return res.status(404).json({ message: 'Complaint not found.' });
     }
 
-    const isAdminOverride = requesterUid === 'admin';
+    const isAdminOverride = req.user.role === 'admin';
     const complaintStatus = String(complaint.currentStatus || '').toLowerCase();
     const citizenDeletableStatuses = ['pending', 'rejected'];
 
     if (!isAdminOverride) {
-      if (!requesterUid) {
-        await t.rollback();
-        return res.status(400).json({ message: 'Missing citizenUid in request body.' });
-      }
 
       if (String(complaint.citizenUid) !== String(requesterUid)) {
         await t.rollback();

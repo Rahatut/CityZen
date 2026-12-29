@@ -3,17 +3,19 @@ const router = express.Router();
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
 const categoryRequestController = require('../controllers/categoryRequestController');
+const requireRole = require('../middleware/requireRole');
+const adminOnly = requireRole('admin');
 
 // Citizen: save a complaint as a draft when AI detects an unknown category
 router.post('/category-requests/draft', upload.array('images'), categoryRequestController.saveDraftComplaint);
 
 // Admin: list category requests (filter by ?status=pending|approved|rejected)
-router.get('/category-requests', categoryRequestController.getPendingRequests);
+router.get('/category-requests', adminOnly, categoryRequestController.getPendingRequests);
 
 // Admin: approve a pending category request
-router.patch('/category-requests/:id/approve', categoryRequestController.approveRequest);
+router.patch('/category-requests/:id/approve', adminOnly, categoryRequestController.approveRequest);
 
 // Admin: reject a pending category request
-router.patch('/category-requests/:id/reject', categoryRequestController.rejectRequest);
+router.patch('/category-requests/:id/reject', adminOnly, categoryRequestController.rejectRequest);
 
 module.exports = router;

@@ -1,0 +1,392 @@
+diff --git a/backend/src/config/env.js b/backend/src/config/env.js
+index 96883c7..d5acd64 100644
+--- a/backend/src/config/env.js
++++ b/backend/src/config/env.js
+@@ -16,8 +16,6 @@ for (const envPath of envPaths) {
+ module.exports = {
+   port: process.env.PORT || 3000,
+   nodeEnv: process.env.NODE_ENV || 'development',
+-  jwtSecret: process.env.JWT_SECRET || 'change_this_jwt_secret',
+-  jwtExpire: process.env.JWT_EXPIRE || '7d',
+   db: {
+     host: process.env.DB_HOST,
+     port: process.env.DB_PORT || 5432,
+diff --git a/backend/src/controllers/authController.js b/backend/src/controllers/authController.js
+index 26c56f7..b3a885f 100644
+--- a/backend/src/controllers/authController.js
++++ b/backend/src/controllers/authController.js
+@@ -40,8 +40,8 @@ function normalizeRole(role = '') {
+ 
+ function assertAdminCodeIfNeeded(role, adminCode) {
+   if (role !== 'admin') return;
+-  if (!ADMIN_CODE_SECRET) return;
+-  if (!adminCode || adminCode !== ADMIN_CODE_SECRET) {
++  // With no secret configured, admin signup stays closed.
++  if (!ADMIN_CODE_SECRET || !adminCode || adminCode !== ADMIN_CODE_SECRET) {
+     throw new Error('Invalid admin code.');
+   }
+ }
+@@ -183,31 +183,6 @@ async function issueOtpChallenge({ email, firebaseUid, purpose, payload }) {
+ }
+ 
+ // 1. SIGNUP Logic (Existing)
+-exports.registerProfile = async (req, res) => {
+-  // Use a transaction to prevent partial data creation
+-  const t = await sequelize.transaction();
+-  try {
+-    const user = await createRoleProfile(req.body, t);
+-
+-    // Commit the transaction
+-    await t.commit();
+-    res.status(201).json({
+-      message: 'Profile created successfully',
+-      firebaseUid: user.firebaseUid,
+-      email: user.email,
+-      role: user.role,
+-    });
+-  } catch (error) {
+-    // Rollback if any step failed (e.g., missing data, invalid Admin code, DB error)
+-    await t.rollback();
+-
+-    console.error('Registration Error:', error.message);
+-
+-    // Send a 400 status with a specific error message back to the frontend
+-    res.status(400).json({ message: `Profile creation failed: ${error.message}` });
+-  }
+-};
+-
+ // 2. LOGIN Logic (NEW)
+ exports.getProfileByUid = async (req, res) => {
+   try {
+diff --git a/backend/src/controllers/complaintController.js b/backend/src/controllers/complaintController.js
+index 0ff664c..cc5891c 100644
+--- a/backend/src/controllers/complaintController.js
++++ b/backend/src/controllers/complaintController.js
+@@ -1566,7 +1566,7 @@ exports.deleteComplaint = async (req, res) => {
+   const t = await sequelize.transaction();
+   try {
+     const { id } = req.params;
+-    const requesterUid = req.body?.citizenUid;
++    const requesterUid = req.user.uid;
+ 
+     const complaint = await Complaint.findByPk(id, { transaction: t });
+     if (!complaint) {
+@@ -1574,15 +1574,11 @@ exports.deleteComplaint = async (req, res) => {
+       return res.status(404).json({ message: 'Complaint not found.' });
+     }
+ 
+-    const isAdminOverride = requesterUid === 'admin';
++    const isAdminOverride = req.user.role === 'admin';
+     const complaintStatus = String(complaint.currentStatus || '').toLowerCase();
+     const citizenDeletableStatuses = ['pending', 'rejected'];
+ 
+     if (!isAdminOverride) {
+-      if (!requesterUid) {
+-        await t.rollback();
+-        return res.status(400).json({ message: 'Missing citizenUid in request body.' });
+-      }
+ 
+       if (String(complaint.citizenUid) !== String(requesterUid)) {
+         await t.rollback();
+diff --git a/backend/src/middleware/authMiddleware.js b/backend/src/middleware/authMiddleware.js
+deleted file mode 100644
+index d0e2e5e..0000000
+--- a/backend/src/middleware/authMiddleware.js
++++ /dev/null
+@@ -1,17 +0,0 @@
+-const jwt = require('jsonwebtoken');
+-const env = require('../config/env');
+-
+-function authMiddleware(req, res, next) {
+-  const auth = req.headers.authorization;
+-  if (!auth || !auth.startsWith('Bearer ')) return res.status(401).json({ success: false, message: 'Unauthorized' });
+-  const token = auth.split(' ')[1];
+-  try {
+-    const payload = jwt.verify(token, env.jwtSecret);
+-    req.user = payload;
+-    return next();
+-  } catch (e) {
+-    return res.status(401).json({ success: false, message: 'Invalid token' });
+-  }
+-}
+-
+-module.exports = authMiddleware;
+diff --git a/backend/src/middleware/requireRole.js b/backend/src/middleware/requireRole.js
+new file mode 100644
+index 0000000..94c66c7
+--- /dev/null
++++ b/backend/src/middleware/requireRole.js
+@@ -0,0 +1,44 @@
++const { getApps, initializeApp } = require('firebase-admin/app');
++const { getAuth } = require('firebase-admin/auth');
++const env = require('../config/env');
++const { User } = require('../models');
++
++// Verifying ID tokens needs only the project ID, not a service account.
++function firebaseAuth() {
++  if (!env.firebase.projectId) throw new Error('FIREBASE_PROJECT_ID is not set');
++  if (!getApps().length) initializeApp({ projectId: env.firebase.projectId });
++  return getAuth();
++}
++
++// Allows the request only for a signed-in user whose database role is listed.
++function requireRole(...roles) {
++  return async (req, res, next) => {
++    const [scheme, idToken] = (req.headers.authorization || '').split(' ');
++    if (scheme !== 'Bearer' || !idToken) {
++      return res.status(401).json({ message: 'Please log in again.' });
++    }
++
++    try {
++      const auth = firebaseAuth();
++      let uid;
++      try {
++        ({ uid } = await auth.verifyIdToken(idToken));
++      } catch (error) {
++        console.warn('Sign-in check failed:', error.code || error.message);
++        return res.status(401).json({ message: 'Please log in again.' });
++      }
++
++      const user = await User.findOne({ where: { firebaseUid: uid } });
++      if (!user || !roles.includes(user.role)) {
++        return res.status(403).json({ message: 'You do not have permission to do this.' });
++      }
++
++      req.user = { uid, role: user.role };
++      return next();
++    } catch (error) {
++      return next(error);
++    }
++  };
++}
++
++module.exports = requireRole;
+diff --git a/backend/src/routes/authRoutes.js b/backend/src/routes/authRoutes.js
+index 9905a0f..50e24e3 100644
+--- a/backend/src/routes/authRoutes.js
++++ b/backend/src/routes/authRoutes.js
+@@ -6,8 +6,6 @@ const authController = require('../controllers/authController');
+ // Check if OTP is required for login (within 24 hours of last OTP verification)
+ router.post('/auth/otp/is-required', authController.isOtpRequired);
+ 
+-// 1. SIGNUP: POST /api/auth/users
+-router.post('/users', authController.registerProfile);
+ router.post('/auth/signup/request-otp', authController.requestSignupOtp);
+ router.post('/auth/login/request-otp', authController.requestLoginOtp);
+ router.post('/auth/otp/verify', authController.verifyOtpChallenge);
+diff --git a/backend/src/routes/categoryRequestRoutes.js b/backend/src/routes/categoryRequestRoutes.js
+index c3b38ce..1e153c4 100644
+--- a/backend/src/routes/categoryRequestRoutes.js
++++ b/backend/src/routes/categoryRequestRoutes.js
+@@ -3,17 +3,19 @@ const router = express.Router();
+ const multer = require('multer');
+ const upload = multer({ storage: multer.memoryStorage() });
+ const categoryRequestController = require('../controllers/categoryRequestController');
++const requireRole = require('../middleware/requireRole');
++const adminOnly = requireRole('admin');
+ 
+ // Citizen: save a complaint as a draft when AI detects an unknown category
+ router.post('/category-requests/draft', upload.array('images'), categoryRequestController.saveDraftComplaint);
+ 
+ // Admin: list category requests (filter by ?status=pending|approved|rejected)
+-router.get('/category-requests', categoryRequestController.getPendingRequests);
++router.get('/category-requests', adminOnly, categoryRequestController.getPendingRequests);
+ 
+ // Admin: approve a pending category request
+-router.patch('/category-requests/:id/approve', categoryRequestController.approveRequest);
++router.patch('/category-requests/:id/approve', adminOnly, categoryRequestController.approveRequest);
+ 
+ // Admin: reject a pending category request
+-router.patch('/category-requests/:id/reject', categoryRequestController.rejectRequest);
++router.patch('/category-requests/:id/reject', adminOnly, categoryRequestController.rejectRequest);
+ 
+ module.exports = router;
+diff --git a/backend/src/routes/complaintRoutes.js b/backend/src/routes/complaintRoutes.js
+index c8fef0f..704898b 100644
+--- a/backend/src/routes/complaintRoutes.js
++++ b/backend/src/routes/complaintRoutes.js
+@@ -4,12 +4,14 @@ const router = express.Router();
+ const complaintController = require('../controllers/complaintController');
+ const categoryController = require('../controllers/categoryController');
+ const departmentController = require('../controllers/departmentController');
++const requireRole = require('../middleware/requireRole');
++const adminOnly = requireRole('admin');
+ const multer = require('multer'); // Import multer
+ const upload = multer({ storage: multer.memoryStorage() }); // Configure multer for memory storage
+ 
+ // Admin analytics: department and category stats
+-router.get('/departments/performance', departmentController.getDepartmentPerformanceStats);
+-router.get('/categories/stats', categoryController.getCategoryStats);
++router.get('/departments/performance', adminOnly, departmentController.getDepartmentPerformanceStats);
++router.get('/categories/stats', adminOnly, categoryController.getCategoryStats);
+ 
+ // Create complaint with images
+ router.post('/complaints', upload.array('images'), complaintController.createComplaint);
+@@ -17,26 +19,26 @@ router.post('/complaints/check-duplicate', complaintController.checkDuplicateCom
+ 
+ // Get all categories
+ router.get('/complaints/categories', categoryController.getCategories);
+-router.post('/complaints/categories', categoryController.createCategory);
++router.post('/complaints/categories', adminOnly, categoryController.createCategory);
+ // Update departments for a category
+-router.put('/complaints/categories/:id/departments', categoryController.updateCategoryDepartments);
+-router.delete('/complaints/categories/:id', categoryController.deleteCategory);
++router.put('/complaints/categories/:id/departments', adminOnly, categoryController.updateCategoryDepartments);
++router.delete('/complaints/categories/:id', adminOnly, categoryController.deleteCategory);
+ router.get('/complaints/recommend-authorities', complaintController.getRecommendedAuthorities);
+ 
+ // Departments (Authority companies)
+ router.get('/departments', departmentController.getDepartments);
+-router.post('/departments', departmentController.createDepartment);
+-router.put('/departments/:id', departmentController.updateDepartment);
+-router.delete('/departments/:id', departmentController.deleteDepartment);
++router.post('/departments', adminOnly, departmentController.createDepartment);
++router.put('/departments/:id', adminOnly, departmentController.updateDepartment);
++router.delete('/departments/:id', adminOnly, departmentController.deleteDepartment);
+ 
+ // Admin KPIs
+-router.get('/admin/kpis', complaintController.getAdminKpis);
+-router.get('/admin/kpis/details', complaintController.getAdminKpiDetails);
+-router.get('/admin/moderation', complaintController.getModerationOverview);
++router.get('/admin/kpis', adminOnly, complaintController.getAdminKpis);
++router.get('/admin/kpis/details', adminOnly, complaintController.getAdminKpiDetails);
++router.get('/admin/moderation', adminOnly, complaintController.getModerationOverview);
+ 
+ // Department performance stats (Admin)
+-router.get('/admin/departments/stats', departmentController.getDepartmentPerformanceStats);
+-router.get('/admin/analytics', complaintController.getAdminAnalytics);
++router.get('/admin/departments/stats', adminOnly, departmentController.getDepartmentPerformanceStats);
++router.get('/admin/analytics', adminOnly, complaintController.getAdminAnalytics);
+ 
+ // Get all complaints (with filtering and pagination)
+ router.get('/complaints', complaintController.getAllComplaints);
+@@ -48,16 +50,16 @@ router.get('/complaints/citizen/:citizenUid', complaintController.getComplaintsB
+ router.get('/complaints/authority/:authorityCompanyId', complaintController.getComplaintsByAuthority);
+ 
+ // Get reported complaints (Admin) - must be before :id route
+-router.get('/complaints/reports', complaintController.getReportedComplaints);
++router.get('/complaints/reports', adminOnly, complaintController.getReportedComplaints);
+ 
+ // Update report status (Admin)
+-router.patch('/complaints/reports/:id', complaintController.updateReportStatus);
++router.patch('/complaints/reports/:id', adminOnly, complaintController.updateReportStatus);
+ 
+ // Get appeals (Admin)
+-router.get('/complaints/appeals', complaintController.getAppeals);
++router.get('/complaints/appeals', adminOnly, complaintController.getAppeals);
+ 
+ // Update appeal status (Admin)
+-router.patch('/complaints/appeals/:id', complaintController.updateAppealStatus);
++router.patch('/complaints/appeals/:id', adminOnly, complaintController.updateAppealStatus);
+ 
+ // Download generated misconduct report PDF
+ router.get('/complaints/:id/misconduct-report/download', complaintController.downloadMisconductReport);
+@@ -84,7 +86,7 @@ router.post('/complaints/:id/bump', complaintController.bumpComplaint);
+ router.post('/complaints/:id/report', complaintController.reportComplaint);
+ 
+ // Delete complaint
+-router.delete('/complaints/:id', complaintController.deleteComplaint);
++router.delete('/complaints/:id', requireRole('citizen', 'admin'), complaintController.deleteComplaint);
+ 
+ // Add evidence to complaint (new route)
+ router.post('/complaints/:id/evidence', upload.array('images'), complaintController.addEvidenceToComplaint);
+diff --git a/backend/src/routes/moderationRoutes.js b/backend/src/routes/moderationRoutes.js
+index 8f063e5..fd897d2 100644
+--- a/backend/src/routes/moderationRoutes.js
++++ b/backend/src/routes/moderationRoutes.js
+@@ -1,24 +1,26 @@
+ const express = require('express');
+ const router = express.Router();
+ const moderationController = require('../controllers/moderationController');
++const requireRole = require('../middleware/requireRole');
++const adminOnly = requireRole('admin');
+ // Get all users with strikes > 0 (offenders)
+-router.get('/offenders', moderationController.getOffenders);
++router.get('/offenders', adminOnly, moderationController.getOffenders);
+ 
+ // Admin routes for user moderation
+ // Add strike to a user (admin only)
+-router.post('/strike', moderationController.addStrike);
++router.post('/strike', adminOnly, moderationController.addStrike);
+ 
+ // Ban a user permanently (admin only)
+-router.post('/ban', moderationController.banUser);
++router.post('/ban', adminOnly, moderationController.banUser);
+ 
+ // Unban a user (admin only)
+-router.post('/unban', moderationController.unbanUser);
++router.post('/unban', adminOnly, moderationController.unbanUser);
+ 
+ // Get user moderation info (strikes, ban status)
+-router.get('/user/:citizenUid', moderationController.getUserModerationInfo);
++router.get('/user/:citizenUid', adminOnly, moderationController.getUserModerationInfo);
+ 
+ // Get all banned users
+-router.get('/banned-users', moderationController.getBannedUsers);
++router.get('/banned-users', adminOnly, moderationController.getBannedUsers);
+ 
+ // Get current user's own moderation info (citizen accessible)
+ router.get('/my-strikes/:citizenUid', moderationController.getMyModerationInfo);
+diff --git a/frontend/src/services/api.js b/frontend/src/services/api.js
+index b8099cd..a1f8d74 100644
+--- a/frontend/src/services/api.js
++++ b/frontend/src/services/api.js
+@@ -1,5 +1,7 @@
+ import axios from 'axios';
+ import AsyncStorage from '@react-native-async-storage/async-storage';
++import { signOut } from 'firebase/auth';
++import { auth } from '../config/firebase';
+ 
+ // Configure base URL: prefer EXPO env, fallback to dev/prod defaults
+ const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL
+@@ -17,23 +19,27 @@ const api = axios.create({
+   }
+ });
+ 
+-// Request interceptor - Add token to requests
+-api.interceptors.request.use(
+-  async (config) => {
+-    try {
+-      const token = await AsyncStorage.getItem('userToken');
+-      if (token) {
+-        config.headers.Authorization = `Bearer ${token}`;
+-      }
+-    } catch (error) {
+-      console.error('Error getting token:', error);
++// Send the signed-in user's Firebase ID token with each API request
++const attachIdToken = async (config) => {
++  try {
++    await auth.authStateReady();
++    const token = await auth.currentUser?.getIdToken();
++    if (token) {
++      config.headers.Authorization = `Bearer ${token}`;
+     }
+-    return config;
+-  },
+-  (error) => {
+-    return Promise.reject(error);
++  } catch (error) {
++    console.error('Error getting ID token:', error);
+   }
+-);
++  return config;
++};
++
++api.interceptors.request.use(attachIdToken);
++
++// Some screens call axios directly. Only our own API gets the token.
++axios.interceptors.request.use((config) => {
++  const apiUrl = process.env.EXPO_PUBLIC_API_URL;
++  return apiUrl && config.url?.startsWith(apiUrl) ? attachIdToken(config) : config;
++});
+ 
+ // Response interceptor - Handle errors globally
+ api.interceptors.response.use(
+@@ -94,6 +100,7 @@ export const authAPI = {
+     } catch (error) {
+       // Ignore network errors on logout
+     }
++    await signOut(auth).catch((error) => console.error('Sign out failed:', error));
+     // Fully clear AsyncStorage for guest mode
+     await AsyncStorage.clear();
+   }

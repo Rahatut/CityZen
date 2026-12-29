@@ -6,8 +6,6 @@ const authController = require('../controllers/authController');
 // Check if OTP is required for login (within 24 hours of last OTP verification)
 router.post('/auth/otp/is-required', authController.isOtpRequired);
 
-// 1. SIGNUP: POST /api/auth/users
-router.post('/users', authController.registerProfile);
 router.post('/auth/signup/request-otp', authController.requestSignupOtp);
 router.post('/auth/login/request-otp', authController.requestLoginOtp);
 router.post('/auth/otp/verify', authController.verifyOtpChallenge);

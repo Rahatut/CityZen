@@ -4,12 +4,14 @@ const router = express.Router();
 const complaintController = require('../controllers/complaintController');
 const categoryController = require('../controllers/categoryController');
 const departmentController = require('../controllers/departmentController');
+const requireRole = require('../middleware/requireRole');
+const adminOnly = requireRole('admin');
 const multer = require('multer'); // Import multer
 const upload = multer({ storage: multer.memoryStorage() }); // Configure multer for memory storage
 
 // Admin analytics: department and category stats
-router.get('/departments/performance', departmentController.getDepartmentPerformanceStats);
-router.get('/categories/stats', categoryController.getCategoryStats);
+router.get('/departments/performance', adminOnly, departmentController.getDepartmentPerformanceStats);
+router.get('/categories/stats', adminOnly, categoryController.getCategoryStats);
 
 // Create complaint with images
 router.post('/complaints', upload.array('images'), complaintController.createComplaint);
@@ -17,26 +19,26 @@ router.post('/complaints/check-duplicate', complaintController.checkDuplicateCom
 
 // Get all categories
 router.get('/complaints/categories', categoryController.getCategories);
-router.post('/complaints/categories', categoryController.createCategory);
+router.post('/complaints/categories', adminOnly, categoryController.createCategory);
 // Update departments for a category
-router.put('/complaints/categories/:id/departments', categoryController.updateCategoryDepartments);
-router.delete('/complaints/categories/:id', categoryController.deleteCategory);
+router.put('/complaints/categories/:id/departments', adminOnly, categoryController.updateCategoryDepartments);
+router.delete('/complaints/categories/:id', adminOnly, categoryController.deleteCategory);
 router.get('/complaints/recommend-authorities', complaintController.getRecommendedAuthorities);
 
 // Departments (Authority companies)
 router.get('/departments', departmentController.getDepartments);
-router.post('/departments', departmentController.createDepartment);
-router.put('/departments/:id', departmentController.updateDepartment);
-router.delete('/departments/:id', departmentController.deleteDepartment);
+router.post('/departments', adminOnly, departmentController.createDepartment);
+router.put('/departments/:id', adminOnly, departmentController.updateDepartment);
+router.delete('/departments/:id', adminOnly, departmentController.deleteDepartment);
 
 // Admin KPIs
-router.get('/admin/kpis', complaintController.getAdminKpis);
-router.get('/admin/kpis/details', complaintController.getAdminKpiDetails);
-router.get('/admin/moderation', complaintController.getModerationOverview);
+router.get('/admin/kpis', adminOnly, complaintController.getAdminKpis);
+router.get('/admin/kpis/details', adminOnly, complaintController.getAdminKpiDetails);
+router.get('/admin/moderation', adminOnly, complaintController.getModerationOverview);
 
 // Department performance stats (Admin)
-router.get('/admin/departments/stats', departmentController.getDepartmentPerformanceStats);
-router.get('/admin/analytics', complaintController.getAdminAnalytics);
+router.get('/admin/departments/stats', adminOnly, departmentController.getDepartmentPerformanceStats);
+router.get('/admin/analytics', adminOnly, complaintController.getAdminAnalytics);
 
 // Get all complaints (with filtering and pagination)
 router.get('/complaints', complaintController.getAllComplaints);
@@ -48,16 +50,16 @@ router.get('/complaints/citizen/:citizenUid', complaintController.getComplaintsB
 router.get('/complaints/authority/:authorityCompanyId', complaintController.getComplaintsByAuthority);
 
 // Get reported complaints (Admin) - must be before :id route
-router.get('/complaints/reports', complaintController.getReportedComplaints);
+router.get('/complaints/reports', adminOnly, complaintController.getReportedComplaints);
 
 // Update report status (Admin)
-router.patch('/complaints/reports/:id', complaintController.updateReportStatus);
+router.patch('/complaints/reports/:id', adminOnly, complaintController.updateReportStatus);
 
 // Get appeals (Admin)
-router.get('/complaints/appeals', complaintController.getAppeals);
+router.get('/complaints/appeals', adminOnly, complaintController.getAppeals);
 
 // Update appeal status (Admin)
-router.patch('/complaints/appeals/:id', complaintController.updateAppealStatus);
+router.patch('/complaints/appeals/:id', adminOnly, complaintController.updateAppealStatus);
 
 // Download generated misconduct report PDF
 router.get('/complaints/:id/misconduct-report/download', complaintController.downloadMisconductReport);
@@ -84,7 +86,7 @@ router.post('/complaints/:id/bump', complaintController.bumpComplaint);
 router.post('/complaints/:id/report', complaintController.reportComplaint);
 
 // Delete complaint
-router.delete('/complaints/:id', complaintController.deleteComplaint);
+router.delete('/complaints/:id', requireRole('citizen', 'admin'), complaintController.deleteComplaint);
 
 // Add evidence to complaint (new route)
 router.post('/complaints/:id/evidence', upload.array('images'), complaintController.addEvidenceToComplaint);

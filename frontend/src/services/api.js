@@ -1,5 +1,7 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { signOut } from 'firebase/auth';
+import { auth } from '../config/firebase';
 
 // Configure base URL: prefer EXPO env, fallback to dev/prod defaults
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL
@@ -17,23 +19,27 @@ const api = axios.create({
   }
 });
 
-// Request interceptor - Add token to requests
-api.interceptors.request.use(
-  async (config) => {
-    try {
-      const token = await AsyncStorage.getItem('userToken');
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    } catch (error) {
-      console.error('Error getting token:', error);
+// Send the signed-in user's Firebase ID token with each API request
+const attachIdToken = async (config) => {
+  try {
+    await auth.authStateReady();
+    const token = await auth.currentUser?.getIdToken();
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
     }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
+  } catch (error) {
+    console.error('Error getting ID token:', error);
   }
-);
+  return config;
+};
+
+api.interceptors.request.use(attachIdToken);
+
+// Some screens call axios directly. Only our own API gets the token.
+axios.interceptors.request.use((config) => {
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+  return apiUrl && config.url?.startsWith(apiUrl) ? attachIdToken(config) : config;
+});
 
 // Response interceptor - Handle errors globally
 api.interceptors.response.use(
@@ -94,6 +100,7 @@ export const authAPI = {
     } catch (error) {
       // Ignore network errors on logout
     }
+    await signOut(auth).catch((error) => console.error('Sign out failed:', error));
     // Fully clear AsyncStorage for guest mode
     await AsyncStorage.clear();
   }
