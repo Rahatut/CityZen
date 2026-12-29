@@ -691,7 +691,7 @@ export default function ComplaintDetailsScreen({ route, navigation, onLogout, da
             <View style={[styles.card, darkMode && styles.cardDark]}>
               <Text style={[styles.sectionHeader, darkMode && styles.textWhite]}>Resolution Actions</Text>
 
-              {(complaint.currentStatus === 'resolved' || complaint.currentStatus === 'completed') && !complaint.rating && (
+              {isComplaintOwner() && (complaint.currentStatus === 'resolved' || complaint.currentStatus === 'completed') && !complaint.rating && (
                 <View style={{ alignItems: 'center', marginBottom: 20 }}>
                   <Text style={[styles.label, { color: '#6B7280', marginBottom: 10 }]}>Rate the work resolution:</Text>
                   <View style={{ flexDirection: 'row', gap: 5 }}>

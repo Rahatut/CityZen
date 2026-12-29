@@ -7,6 +7,10 @@ const departmentController = require('../controllers/departmentController');
 const requireRole = require('../middleware/requireRole');
 const adminOnly = requireRole('admin');
 const requireAssignment = require('../middleware/requireAssignment');
+const ownIdentity = require('../middleware/ownIdentity');
+const citizenOnly = requireRole('citizen');
+const signedIn = requireRole('citizen', 'authority', 'admin');
+const asCitizen = ownIdentity('citizenUid');
 const multer = require('multer'); // Import multer
 const upload = multer({ storage: multer.memoryStorage() }); // Configure multer for memory storage
 
@@ -15,7 +19,7 @@ router.get('/departments/performance', adminOnly, departmentController.getDepart
 router.get('/categories/stats', adminOnly, categoryController.getCategoryStats);
 
 // Create complaint with images
-router.post('/complaints', upload.array('images'), complaintController.createComplaint);
+router.post('/complaints', citizenOnly, upload.array('images'), asCitizen, complaintController.createComplaint);
 router.post('/complaints/check-duplicate', complaintController.checkDuplicateComplaints);
 
 // Get all categories
@@ -72,24 +76,24 @@ router.get('/complaints/:id', complaintController.getComplaintById);
 router.patch('/complaints/:id/status', requireRole('authority'), requireAssignment, upload.array('images'), complaintController.updateComplaintStatus);
 
 // Rate complaint
-router.post('/complaints/:id/rate', complaintController.rateComplaint);
+router.post('/complaints/:id/rate', citizenOnly, asCitizen, complaintController.rateComplaint);
 
 // Appeal complaint (with optional proof images)
-router.post('/complaints/:id/appeal', upload.array('images'), complaintController.appealComplaint);
+router.post('/complaints/:id/appeal', citizenOnly, upload.array('images'), asCitizen, complaintController.appealComplaint);
 
 // Upvote complaint
-router.post('/complaints/:id/upvote', complaintController.upvoteComplaint);
+router.post('/complaints/:id/upvote', signedIn, asCitizen, complaintController.upvoteComplaint);
 
 // Bump complaint
-router.post('/complaints/:id/bump', complaintController.bumpComplaint);
+router.post('/complaints/:id/bump', citizenOnly, asCitizen, complaintController.bumpComplaint);
 
 // Report complaint
-router.post('/complaints/:id/report', complaintController.reportComplaint);
+router.post('/complaints/:id/report', signedIn, ownIdentity('reportedBy'), complaintController.reportComplaint);
 
 // Delete complaint
 router.delete('/complaints/:id', requireRole('citizen', 'admin'), complaintController.deleteComplaint);
 
 // Add evidence to complaint (new route)
-router.post('/complaints/:id/evidence', upload.array('images'), complaintController.addEvidenceToComplaint);
+router.post('/complaints/:id/evidence', citizenOnly, upload.array('images'), complaintController.addEvidenceToComplaint);
 
 module.exports = router;
